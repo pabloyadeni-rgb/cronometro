@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#14213d">
+<meta name="author" content="Pablo Velasquez Atencio">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Cronómetro de ciclos</title>
+<style>
+:root{--bg:#14213d;--card:#1d2d50;--line:#2c4272;--ink:#fff;--mut:#b8c4dc;--ac:#fca311}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:720px;margin:0 auto;padding:16px}
+h1{font-size:28px;font-weight:600;margin:4px 0 2px}
+.sub{color:var(--mut);margin:0 0 14px;font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px}
+.top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;color:var(--mut);font-variant-numeric:tabular-nums}
+.top b{color:var(--ink);font-size:18px}
+#fase{font-size:18px;font-weight:600;margin-top:10px}
+#big{font-size:clamp(54px,16vw,96px);font-weight:300;line-height:1.05;font-variant-numeric:tabular-nums;margin:4px 0 14px}
+.list{display:grid;gap:6px;margin-bottom:14px}
+.row{display:flex;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:10px;background:var(--bg);font-variant-numeric:tabular-nums}
+.row.on{outline:2px solid var(--ac)}
+.row span{color:var(--mut)}
+button{font:inherit;border:0;border-radius:14px;min-height:44px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+#go{width:100%;min-height:72px;font-size:21px;font-weight:700;background:var(--ac);color:#14213d}
+#go.fin{background:#fff}
+.sec{background:transparent;color:var(--mut);border:1px solid var(--line);padding:0 14px}
+#cancel{margin-top:10px;width:100%}
+#msg{min-height:22px;color:var(--ac);font-size:14px;margin-top:8px}
+h2{font-size:21px;margin:26px 0 8px}
+.hd{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.tools{display:flex;gap:8px;flex-wrap:wrap}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap;vertical-align:top}
+th{color:var(--mut);font-weight:400;font-size:12px}
+td small{display:block;color:var(--mut);font-size:11px}
+td button{min-height:34px;font-size:12px;padding:0 10px}
+td button.sure{background:#e63946;color:#fff;border-color:#e63946}
+#empty{color:var(--mut);padding:14px 0}
+#inst{width:100%;margin:0 0 14px;background:#fff;color:#14213d;font-weight:600}
+footer{color:var(--mut);font-size:13px;text-align:center;padding:30px 0 20px}
+footer b{color:var(--ink);font-weight:600}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Cronómetro de ciclos</h1>
+<p class="sub">Llenado → Traslado lleno → Autobloqueado → Traslado vacío → Espera</p>
+<button id="inst" hidden>⬇ Instalar app en este celular</button>
+
+<div class="card">
+<div class="top"><b id="code">Sin ciclo activo</b><span id="clock"></span></div>
+<div id="fase">Toca Iniciar para empezar</div>
+<div id="big">00:00</div>
+<div class="list" id="list"></div>
+<button id="go">▶ Iniciar</button>
+<button class="sec" id="cancel" hidden>Cancelar ciclo</button>
+<div id="msg"></div>
+</div>
+
+<div class="hd"><h2>Registros (<span id="n">0</span>)</h2>
+<div class="tools"><button class="sec" id="csv">Exportar CSV</button><button class="sec" id="copy">Copiar</button></div></div>
+<div class="scroll"><table><thead><tr id="th"></tr></thead><tbody id="rows"></tbody></table></div>
+<div id="empty">Aún no hay ciclos guardados.</div>
+<footer>Desarrollado por <b>Pablo Velasquez Atencio</b><br>Los datos se guardan solo en este celular · funciona sin Internet</footer>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const F=['Llenado','Traslado lleno','Autobloqueado','Traslado vacío','Espera'];
+const CK='crono-ciclo',RK='crono-registros';
+let cur=null,recs=[];
+try{cur=JSON.parse(localStorage.getItem(CK)||'null')}catch(e){}
+try{recs=JSON.parse(localStorage.getItem(RK)||'[]')||[]}catch(e){}
+const pad=n=>String(n).padStart(2,'0');
+function dur(ms){const s=Math.floor(ms/1000),h=Math.floor(s/3600),m=Math.floor(s/60)%60;return (h?h+':'+pad(m):pad(m))+':'+pad(s%60)}
+function hora(t){const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())}
+function fecha(t){const d=new Date(t);return pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear()}
+function code(t){const d=new Date(t);return 'C-'+String(d.getFullYear()).slice(2)+pad(d.getMonth()+1)+pad(d.getDate())+'-'+pad(d.getHours())+pad(d.getMinutes())+pad(d.getSeconds())}
+function save(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v));return true}catch(e){$('msg').textContent='⚠ No se pudo guardar. Exporta el CSV.';return false}}
+function msg(t){$('msg').textContent=t}
+
+function paint(){
+  const now=Date.now(),g=$('go');
+  if(!cur){$('code').textContent='Sin ciclo activo';$('fase').textContent='Toca Iniciar para empezar';$('big').textContent='00:00';
+    $('list').innerHTML=F.map(f=>`<div class="row"><span>${f}</span><b>—</b></div>`).join('');g.className='';g.textContent='▶ Iniciar';$('cancel').hidden=true;return}
+  const m=cur.m,i=m.length-1;
+  $('code').textContent=cur.c;$('fase').textContent=F[i]+' · desde '+hora(m[i]);$('big').textContent=dur(now-m[i]);
+  $('list').innerHTML=F.map((f,j)=>`<div class="row${j===i?' on':''}"><span>${f}${m[j]?' · '+hora(m[j]):''}</span><b>${m[j]?dur((m[j+1]||now)-m[j]):'—'}</b></div>`).join('');
+  if(i<F.length-1){g.className='';g.textContent='→ '+F[i+1]}else{g.className='fin';g.textContent='■ Finalizar'}
+  $('cancel').hidden=false;
+}
+$('go').addEventListener('click',()=>{
+  const now=Date.now();
+  if(!cur){cur={c:code(now),m:[now]};msg('')}
+  else if(cur.m.length<F.length)cur.m.push(now);
+  else{const r={c:cur.c,m:[...cur.m,now]};recs.unshift(r);if(save(RK,recs)){msg('✓ Ciclo '+cur.c+' guardado');cur=null}else recs.shift()}
+  save(CK,cur);paint();render();
+});
+let arm=null;
+$('cancel').addEventListener('click',()=>{const b=$('cancel');
+  if(!arm){b.textContent='¿Seguro? Toca otra vez';arm=setTimeout(()=>{arm=null;b.textContent='Cancelar ciclo'},3000);return}
+  clearTimeout(arm);arm=null;b.textContent='Cancelar ciclo';msg('Ciclo cancelado');cur=null;save(CK,null);paint()});
+
+$('th').innerHTML='<th>Código</th><th>Fecha</th>'+F.map(f=>`<th>${f}</th>`).join('')+'<th>Total</th><th></th>';
+function render(){
+  $('n').textContent=recs.length;$('empty').hidden=recs.length>0;
+  $('rows').innerHTML=recs.map((r,k)=>{const m=r.m;return `<tr><td><b>${r.c}</b></td><td>${fecha(m[0])}</td>`+
+    F.map((f,j)=>`<td>${dur(m[j+1]-m[j])}<small>${hora(m[j])}</small></td>`).join('')+
+    `<td><b>${dur(m[m.length-1]-m[0])}</b></td><td><button class="sec" data-k="${k}">Borrar</button></td></tr>`}).join('');
+}
+$('rows').addEventListener('click',e=>{const b=e.target.closest('button[data-k]');if(!b)return;
+  if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='¿Borrar?';setTimeout(()=>{if(b.isConnected){b.classList.remove('sure');b.textContent='Borrar'}},3000);return}
+  recs.splice(+b.dataset.k,1);save(RK,recs);render()});
+
+function csv(){
+  const h=['codigo','fecha',...F.flatMap(f=>{const k=f.toLowerCase().replace(/í/g,'i').replace(/ /g,'_');return [k+'_hora_inicio',k+'_duracion']}),'hora_fin','total'];
+  return [h.join(','),...[...recs].reverse().map(r=>{const m=r.m;return [r.c,fecha(m[0]),...F.flatMap((f,j)=>[hora(m[j]),dur(m[j+1]-m[j])]),hora(m[m.length-1]),dur(m[m.length-1]-m[0])].join(',')})].join('\n');
+}
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(csv());msg('Tabla copiada: pégala en Excel')}catch(e){msg('No se pudo copiar')}});
+$('csv').addEventListener('click',async()=>{
+  if(!recs.length){msg('No hay ciclos');return}
+  const d=new Date(),name=`ciclos_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}.csv`,blob=new Blob(['\ufeff'+csv()],{type:'text/csv'});
+  try{const f=new File([blob],name,{type:'text/csv'});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}}catch(e){if(e&&e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();msg('CSV descargado');
+});
+let dp=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();dp=e;$('inst').hidden=false});
+$('inst').addEventListener('click',async()=>{if(!dp)return;dp.prompt();try{await dp.userChoice}catch(e){}dp=null;$('inst').hidden=true});
+window.addEventListener('appinstalled',()=>{$('inst').hidden=true;msg('✓ App instalada')});
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+setInterval(()=>{paint();$('clock').textContent=hora(Date.now())},250);
+paint();render();
+}
+</script>
+</body>
+</html>
