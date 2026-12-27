@@ -24,6 +24,7 @@ h1{font-size:28px;font-weight:600;margin:4px 0 2px}
 .top b{color:var(--ink);font-size:18px}
 #fase{font-size:18px;font-weight:600;margin-top:10px}
 #big{font-size:clamp(54px,16vw,96px);font-weight:300;line-height:1.05;font-variant-numeric:tabular-nums;margin:4px 0 14px}
+#loc{font-size:13px;color:var(--mut);margin:-8px 0 12px;min-height:18px;font-variant-numeric:tabular-nums}
 .list{display:grid;gap:6px;margin-bottom:14px}
 .row{display:flex;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:10px;background:var(--bg);font-variant-numeric:tabular-nums}
 .row.on{outline:2px solid var(--ac)}
@@ -63,6 +64,7 @@ footer b{color:var(--ink);font-weight:600}
 <div class="top"><b id="code">Sin ciclo activo</b><span id="clock"></span></div>
 <div id="fase">Toca Iniciar para empezar</div>
 <div id="big">00:00</div>
+<div id="loc"></div>
 <div class="list" id="list"></div>
 <button id="go">▶ Iniciar</button>
 <button class="sec" id="cancel" hidden>Cancelar ciclo</button>
@@ -73,7 +75,7 @@ footer b{color:var(--ink);font-weight:600}
 <div class="tools"><button class="sec" id="csv">Exportar CSV</button><button class="sec" id="copy">Copiar</button></div></div>
 <div class="scroll"><table><thead><tr id="th"></tr></thead><tbody id="rows"></tbody></table></div>
 <div id="empty">Aún no hay ciclos guardados.</div>
-<footer>Desarrollado por <b>Pablo Velasquez Atencio</b><br>Los datos se guardan solo en este celular · funciona sin Internet</footer>
+<footer>Desarrollado por <b>Pablo Velasquez Atencio</b><br>Los datos y coordenadas se guardan solo en este celular · funciona sin Internet</footer>
 </div>
 
 <script>
@@ -92,7 +94,17 @@ function code(t){const d=new Date(t);return 'C-'+String(d.getFullYear()).slice(2
 function save(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v));return true}catch(e){$('msg').textContent='⚠ No se pudo guardar. Exporta el CSV.';return false}}
 function msg(t){$('msg').textContent=t}
 
+const G={w:null,last:null,err:''};
+function gpsOn(){if(G.w!=null)return;if(!navigator.geolocation){G.err='Este navegador no da ubicación';return}
+  try{G.w=navigator.geolocation.watchPosition(p=>{G.err='';G.last={la:p.coords.latitude,lo:p.coords.longitude,a:p.coords.accuracy,t:Date.now()};if(cur&&cur.p){const i=cur.m.length-1;if(cur.p[i]==null&&Date.now()-cur.m[i]<60000){const q=punto();if(q){cur.p[i]=q;save(CK,cur)}}}},e=>{G.err=e&&e.code===1?'Sin permiso de ubicación (actívalo para guardar coordenadas)':'Buscando señal GPS…'},{enableHighAccuracy:true,maximumAge:0,timeout:30000})}catch(e){G.err='Ubicación no disponible'}}
+function gpsOff(){if(G.w!=null){try{navigator.geolocation.clearWatch(G.w)}catch(e){}G.w=null}G.last=null}
+function punto(){const l=G.last;return l&&Date.now()-l.t<60000&&l.a<=100?[+l.la.toFixed(6),+l.lo.toFixed(6),Math.round(l.a)]:null}
+function cc(p){return p?p[0].toFixed(5)+', '+p[1].toFixed(5):''}
+function locLine(){const el=$('loc');if(!cur){el.textContent='';return}
+  if(G.err){el.textContent=G.err;return}
+  el.textContent=G.last?'Ubicación: '+G.last.la.toFixed(5)+', '+G.last.lo.toFixed(5)+' (±'+Math.round(G.last.a)+' m)':'Buscando señal GPS…'}
 function paint(){
+  locLine();
   const now=Date.now(),g=$('go');
   if(!cur){$('code').textContent='Sin ciclo activo';$('fase').textContent='Toca Iniciar para empezar';$('big').textContent='00:00';
     $('list').innerHTML=F.map(f=>`<div class="row"><span>${f}</span><b>—</b></div>`).join('');g.className='';g.textContent='▶ Iniciar';$('cancel').hidden=true;return}
@@ -104,30 +116,30 @@ function paint(){
 }
 $('go').addEventListener('click',()=>{
   const now=Date.now();
-  if(!cur){cur={c:code(now),m:[now]};msg('')}
-  else if(cur.m.length<F.length)cur.m.push(now);
-  else{const r={c:cur.c,m:[...cur.m,now]};recs.unshift(r);if(save(RK,recs)){msg('✓ Ciclo '+cur.c+' guardado');cur=null}else recs.shift()}
+  if(!cur){gpsOn();cur={c:code(now),m:[now],p:[punto()]};msg('')}
+  else if(cur.m.length<F.length){cur.m.push(now);(cur.p=cur.p||[]).push(punto())}
+  else{const r={c:cur.c,m:[...cur.m,now],p:[...(cur.p||[]),punto()]};recs.unshift(r);if(save(RK,recs)){msg('✓ Ciclo '+cur.c+' guardado');cur=null;gpsOff()}else recs.shift()}
   save(CK,cur);paint();render();
 });
 let arm=null;
 $('cancel').addEventListener('click',()=>{const b=$('cancel');
   if(!arm){b.textContent='¿Seguro? Toca otra vez';arm=setTimeout(()=>{arm=null;b.textContent='Cancelar ciclo'},3000);return}
-  clearTimeout(arm);arm=null;b.textContent='Cancelar ciclo';msg('Ciclo cancelado');cur=null;save(CK,null);paint()});
+  clearTimeout(arm);arm=null;b.textContent='Cancelar ciclo';msg('Ciclo cancelado');cur=null;save(CK,null);gpsOff();paint()});
 
 $('th').innerHTML='<th>Código</th><th>Fecha</th>'+F.map(f=>`<th>${f}</th>`).join('')+'<th>Total</th><th></th>';
 function render(){
   $('n').textContent=recs.length;$('empty').hidden=recs.length>0;
   $('rows').innerHTML=recs.map((r,k)=>{const m=r.m;return `<tr><td><b>${r.c}</b></td><td>${fecha(m[0])}</td>`+
-    F.map((f,j)=>`<td>${dur(m[j+1]-m[j])}<small>${hora(m[j])}</small></td>`).join('')+
-    `<td><b>${dur(m[m.length-1]-m[0])}</b></td><td><button class="sec" data-k="${k}">Borrar</button></td></tr>`}).join('');
+    F.map((f,j)=>`<td>${dur(m[j+1]-m[j])}<small>${hora(m[j])}</small><small>${cc((r.p||[])[j])}</small></td>`).join('')+
+    `<td><b>${dur(m[m.length-1]-m[0])}</b><small>Fin ${hora(m[m.length-1])}</small><small>${cc((r.p||[])[m.length-1])}</small></td><td><button class="sec" data-k="${k}">Borrar</button></td></tr>`}).join('');
 }
 $('rows').addEventListener('click',e=>{const b=e.target.closest('button[data-k]');if(!b)return;
   if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='¿Borrar?';setTimeout(()=>{if(b.isConnected){b.classList.remove('sure');b.textContent='Borrar'}},3000);return}
   recs.splice(+b.dataset.k,1);save(RK,recs);render()});
 
 function csv(){
-  const h=['codigo','fecha',...F.flatMap(f=>{const k=f.toLowerCase().replace(/í/g,'i').replace(/ /g,'_');return [k+'_hora_inicio',k+'_duracion']}),'hora_fin','total'];
-  return [h.join(','),...[...recs].reverse().map(r=>{const m=r.m;return [r.c,fecha(m[0]),...F.flatMap((f,j)=>[hora(m[j]),dur(m[j+1]-m[j])]),hora(m[m.length-1]),dur(m[m.length-1]-m[0])].join(',')})].join('\n');
+  const h=['codigo','fecha',...F.flatMap(f=>{const k=f.toLowerCase().replace(/í/g,'i').replace(/ /g,'_');return [k+'_hora_inicio',k+'_duracion',k+'_lat',k+'_lon']}),'hora_fin','fin_lat','fin_lon','total'];
+  return [h.join(','),...[...recs].reverse().map(r=>{const m=r.m,P=r.p||[],L=m.length-1;return [r.c,fecha(m[0]),...F.flatMap((f,j)=>[hora(m[j]),dur(m[j+1]-m[j]),P[j]?P[j][0]:'',P[j]?P[j][1]:'']),hora(m[L]),P[L]?P[L][0]:'',P[L]?P[L][1]:'',dur(m[L]-m[0])].join(',')})].join('\n');
 }
 $('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(csv());msg('Tabla copiada: pégala en Excel')}catch(e){msg('No se pudo copiar')}});
 $('csv').addEventListener('click',async()=>{
@@ -140,6 +152,7 @@ let dp=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault()
 $('inst').addEventListener('click',async()=>{if(!dp)return;dp.prompt();try{await dp.userChoice}catch(e){}dp=null;$('inst').hidden=true});
 window.addEventListener('appinstalled',()=>{$('inst').hidden=true;msg('✓ App instalada')});
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+if(cur)gpsOn();
 setInterval(()=>{paint();$('clock').textContent=hora(Date.now())},250);
 paint();render();
 }
